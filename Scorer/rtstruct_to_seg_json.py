@@ -6,8 +6,6 @@ import logging
 import numpy as np
 import pydicom
 import json
-import tkinter as tk
-from tkinter import filedialog
 import SimpleITK as sitk
 from skimage import draw
 from pathlib import Path
@@ -152,92 +150,6 @@ def find_dicom_series_in_dir(directory, target_series_uid=None):
             return None, None, None
 
     return itk_image, source_datasets, selected_series_id
-
-def select_structures_gui(structure_info, file_name=""):
-    """
-    Opens a GUI window with checkboxes for each structure.
-    structure_info: list of tuples (roi_number, roi_name)
-    Returns: list of selected roi_numbers
-    """
-    if not structure_info:
-        return []
-
-    selected_roi_numbers = []
-
-    # Create valid root
-    root = tk.Tk()
-    root.title(f"Select Structures - {os.path.basename(file_name)}")
-
-    # Set window size and center
-    window_width = 450
-    window_height = 600
-    screen_width = root.winfo_screenwidth()
-    screen_height = root.winfo_screenheight()
-    x_c = int((screen_width/2) - (window_width/2))
-    y_c = int((screen_height/2) - (window_height/2))
-    root.geometry(f"{window_width}x{window_height}+{x_c}+{y_c}")
-
-    # Instructions
-    lbl = tk.Label(root, text=f"Select structures to convert from:\n{os.path.basename(file_name)}", wraplength=400, font=("Arial", 10, "bold"))
-    lbl.pack(pady=10)
-
-    # Frame for canvas (Scrollable list)
-    frame_container = tk.Frame(root)
-    frame_container.pack(fill="both", expand=True, padx=10, pady=5)
-
-    canvas = tk.Canvas(frame_container)
-    scrollbar = tk.Scrollbar(frame_container, orient="vertical", command=canvas.yview)
-    scrollable_frame = tk.Frame(canvas)
-
-    scrollable_frame.bind(
-        "<Configure>",
-        lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-    )
-
-    canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
-    canvas.configure(yscrollcommand=scrollbar.set)
-
-    # Enable mouse wheel scrolling
-    def _on_mousewheel(event):
-        canvas.yview_scroll(int(-1*(event.delta/120)), "units")
-    canvas.bind_all("<MouseWheel>", _on_mousewheel)
-
-    canvas.pack(side="left", fill="both", expand=True)
-    scrollbar.pack(side="right", fill="y")
-
-    # Checkboxes
-    # use roi_number as key to ensure uniqueness
-    check_vars = {}
-
-    for roi_num, name in structure_info:
-        display_text = f"{name} (ID: {roi_num})"
-        var = tk.BooleanVar(value=False) # Default unchecked
-        chk = tk.Checkbutton(scrollable_frame, text=display_text, variable=var, anchor='w')
-        chk.pack(fill='x', padx=5, pady=2)
-        check_vars[roi_num] = var
-
-    def on_submit():
-        for r_num, var in check_vars.items():
-            if var.get():
-                selected_roi_numbers.append(r_num)
-        root.destroy()
-
-    def select_all(state):
-        for var in check_vars.values():
-            var.set(state)
-
-    # Button Area
-    btn_frame = tk.Frame(root)
-    btn_frame.pack(fill="x", pady=10, padx=10)
-
-    tk.Button(btn_frame, text="Select All", command=lambda: select_all(True)).pack(side="left")
-    tk.Button(btn_frame, text="Deselect All", command=lambda: select_all(False)).pack(side="left", padx=5)
-
-    submit_btn = tk.Button(btn_frame, text="Convert Selected", command=on_submit, bg="#dddddd", font=("Arial", 9, "bold"))
-    submit_btn.pack(side="right")
-
-    root.mainloop()
-    return selected_roi_numbers
 
 def process_rtstruct(rtstruct_path, output_dir, target_roi_numbers=None):
     """
@@ -516,8 +428,10 @@ def get_indices_from_seg(dcm_path, z_map, sorted_zs, ref_dims):
 
 def main():
     parser = argparse.ArgumentParser(description="Convert RTSTRUCT to SEG, then SEG to JSON Reference.")
-    parser.add_argument("input_dir", nargs="?", default=None, help="Directory containing Images and RTSTRUCT")
+    parser.add_argument("input_dir", help="Directory containing Images and RTSTRUCT")
+    parser.add_argument("--seg_output_dir", default="./seg_output", help="Output directory for SEG files (default: ./seg_output)")
     parser.add_argument("--references_dir", default="References", help="Output directory for JSON files (relative to script or absolute)")
+    parser.add_argument("--rois", nargs="+", help="Names of ROIs to process. If not provided, all ROIs are processed.")
 
     args = parser.parse_args()
 
@@ -525,48 +439,21 @@ def main():
     # FOLDER SELECTION
     # -------------------------------------------------------------------------
     script_dir = Path(__file__).parent.absolute()
-
-    if args.input_dir:
-        input_dir = Path(args.input_dir).absolute()
-    else:
-        # Set default directory
-        default_data_dir = script_dir / "Data to be converted"
-
-        # Ensure default dir variable is valid for initialdir even if it doesn't exist on disk yet
-        # (though usually better if it exists)
-        if not default_data_dir.exists():
-             default_data_dir = script_dir
-
-        logging.info("Opening folder selection dialog...")
-
-        try:
-            root = tk.Tk()
-            root.withdraw()  # Hide the main window
-            root.attributes('-topmost', True)  # Bring to front
-
-            selected_dir = filedialog.askdirectory(
-                title="Select data folder to convert",
-                initialdir=default_data_dir,
-                mustexist=True
-            )
-
-            root.destroy()
-
-            if selected_dir:
-                input_dir = Path(selected_dir).absolute()
-                logging.info(f"Selected input directory: {input_dir}")
-            else:
-                logging.warning("No folder selected. Exiting.")
-                return
-
-        except Exception as e:
-            logging.error(f"Error opening folder dialog: {e}")
-            logging.info("Please explicitly provide input directory as an argument.")
-            return
+    input_dir = Path(args.input_dir).absolute()
 
     if not input_dir.exists():
         logging.error(f"Input directory not found: {input_dir}")
         return
+
+    # Set up SEG output directory
+    if os.path.isabs(args.seg_output_dir):
+        seg_output_dir = Path(args.seg_output_dir)
+    else:
+        # Relative to current working directory
+        seg_output_dir = Path(args.seg_output_dir).absolute()
+
+    # Create SEG output directory if it doesn't exist
+    seg_output_dir.mkdir(parents=True, exist_ok=True)
 
     # Check if references dir is absolute or relative
     if os.path.isabs(args.references_dir):
@@ -576,6 +463,7 @@ def main():
         references_base_dir = script_dir / args.references_dir
 
     logging.info(f"Scanning: {input_dir}")
+    logging.info(f"SEG Output Directory: {seg_output_dir}")
     logging.info(f"Target JSON Directory: {references_base_dir}")
 
     # 1. Scan for RTSTRUCTs
@@ -600,12 +488,9 @@ def main():
     all_generated_segs = []
 
     for rts in rtstruct_files:
-        # 2a. Pre-scan for Structure Names to allow User Selection
+        # 2a. Pre-scan for Structure Names
         selected_roi_numbers = None
         try:
-            # We must read without stop_before_pixels sometimes to ensure we get all sequences
-            # properly, though normally StructureSetROI works fine.
-            # Changed to force=True and removed stop_before_pixels to be safe.
             temp_ds = pydicom.dcmread(rts, force=True)
 
             structure_info = [] # List of tuples (number, name)
@@ -619,21 +504,29 @@ def main():
                     except Exception:
                         continue
 
-                # Sort by name for nicer display
-                structure_info.sort(key=lambda x: x[1])
+                # Filter by name if --rois was provided
+                if args.rois:
+                    selected_roi_numbers = [
+                        r_num for r_num, r_name in structure_info
+                        if r_name in args.rois
+                    ]
+                    if not selected_roi_numbers:
+                        logging.warning(f"None of the specified ROIs were found in {rts.name}. Use --rois with names: {[si[1] for si in structure_info]}")
+                        continue
+                else:
+                    # Default to all if no filter provided
+                    selected_roi_numbers = [r_num for r_num, name in structure_info]
 
-                if structure_info:
-                     selected_roi_numbers = select_structures_gui(structure_info, str(rts))
-                     if not selected_roi_numbers:
-                         logging.warning(f"No structures selected for {rts.name}. Skipping file.")
-                         continue
+                if not selected_roi_numbers:
+                     logging.warning(f"No structures found for {rts.name}. Skipping file.")
+                     continue
             else:
                  logging.warning(f"No StructureSetROISequence in {rts.name}")
         except Exception as e:
             logging.error(f"Error reading structure names from {rts}: {e}")
 
         # 2b. Process with selection
-        generated = process_rtstruct(str(rts), str(input_dir), target_roi_numbers=selected_roi_numbers)
+        generated = process_rtstruct(str(rts), str(seg_output_dir), target_roi_numbers=selected_roi_numbers)
         all_generated_segs.extend(generated)
 
     if not all_generated_segs:

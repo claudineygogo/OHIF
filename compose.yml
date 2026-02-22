@@ -1,0 +1,105 @@
+networks:
+  ohif:
+    name: ohif
+
+services:
+  orthanc:
+    image: jodogne/orthanc-plugins:latest
+    container_name: orthanc
+    ports:
+      - "8042:8042"
+      - "4242:4242"
+    volumes:
+      - ${CONFIG_ROOT}/orthanc_db:/var/lib/orthanc/db
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+#      - ./platform/app/.recipes/Nginx-Orthanc/config/orthanc.json:/etc/orthanc/orthanc.json:ro
+    restart: unless-stopped
+    networks:
+      - ohif
+
+  orthanc-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.orthanc-proxy
+    container_name: orthanc-proxy
+    ports:
+      - "8043:8043"
+    environment:
+      - ORTHANC_HOST=orthanc
+      - ORTHANC_PORT=8042
+      - PROXY_PORT=8043
+    depends_on:
+      - orthanc
+    networks:
+      - ohif
+    restart: unless-stopped
+
+  scorer:
+    build:
+      context: ./Scorer
+    container_name: scorer
+    restart: unless-stopped
+    ports:
+      - "5000:5002"
+    environment:
+      FLASK_ENV: production
+    volumes:
+      - ./references:/app/References
+    networks:
+      - ohif
+
+  ohif:
+    build: .
+    ports:
+      - "3000:80"
+    depends_on:
+      orthanc:
+        condition: service_started
+      orthanc-proxy:
+        condition: service_started
+      dicom-setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    container_name: ohif
+    networks:
+      - ohif
+
+  dicom-setup:
+    build:
+      context: .
+      dockerfile: Dockerfile.dicom-setup
+    container_name: dicom-setup
+    working_dir: /app
+    command: >
+      bash -c "
+      echo 'Waiting for Orthanc to be ready...' &&
+      until curl -f http://orthanc:8042/app/explorer.html > /dev/null 2>&1; do
+        echo 'Waiting for Orthanc...'
+        sleep 5
+      done &&
+      echo 'Orthanc is ready!' &&
+      
+      echo 'Starting DICOM processing workflow...' &&
+      
+      echo 'Step 1: Converting RTSTRUCT to SEG files...' &&
+      python rtstruct_to_seg_json.py /input --seg_output_dir /output/seg_output --references_dir /app/References &&
+      
+      echo 'Step 2: Uploading SEG files to Orthanc...' &&
+      python upload_seg_to_orthanc.py /output/seg_output --orthanc-url http://orthanc:8042 &&
+      
+      echo 'Step 3: Uploading original DICOM files to Orthanc...' &&
+      python upload_dicom_to_orthanc.py /input --orthanc-url http://orthanc:8042 &&
+      
+      echo 'DICOM setup workflow completed successfully!' &&
+      echo 'Init container exiting...'
+      "
+    volumes:
+      - ./Scorer:/app
+      - ./dicom:/input:ro
+      - ./seg_output:/output
+      - ./references:/app/References
+    depends_on:
+      - orthanc
+    restart: "no"
+    networks:
+      - ohif

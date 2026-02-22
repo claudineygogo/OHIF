@@ -1,0 +1,29 @@
+FROM python:3.11-slim
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    curl \1
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy requirements file
+COPY Scorer/requirements.txt /tmp/requirements.txt
+
+# Install Python dependencies including additional packages needed for DICOM processing
+RUN pip install --no-cache-dir \
+    flask==3.0.0 \
+    flask-cors==4.0.0 \
+    pydicom==2.4.4 \
+    numpy==1.26.0 \
+    requests==2.31.0 \
+    scikit-image \
+    highdicom \
+    simpleitk
+
+# Create necessary directories
+RUN mkdir -p /input /output /app/References
+
+# Set the default command (will be overridden by docker-compose)
+CMD ["bash"]

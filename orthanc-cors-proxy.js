@@ -1,9 +1,9 @@
 const http = require('http');
 const url = require('url');
 
-const ORTHANC_HOST = 'localhost';
-const ORTHANC_PORT = 8042;
-const PROXY_PORT = 8043;
+const ORTHANC_HOST = process.env.ORTHANC_HOST || 'localhost';
+const ORTHANC_PORT = parseInt(process.env.ORTHANC_PORT || '8042');
+const PROXY_PORT = parseInt(process.env.PROXY_PORT || '8043');
 
 const server = http.createServer((clientReq, clientRes) => {
   const parsedUrl = url.parse(clientReq.url);
