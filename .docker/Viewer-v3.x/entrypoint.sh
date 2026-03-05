@@ -7,19 +7,31 @@ if [ -n "$SSL_PORT" ]
     envsubst '${PORT}:${PUBLIC_URL}' < /usr/src/default.conf.template  > /etc/nginx/conf.d/default.conf
 fi
 
-if [ -n "$APP_CONFIG" ]; then
+# Handle APP_CONFIG_FILE for runtime config selection
+if [ -n "$APP_CONFIG_FILE" ]; then
+  CONFIG_PATH="/usr/share/nginx/html${PUBLIC_URL}${APP_CONFIG_FILE}"
+  if [ -f "$CONFIG_PATH" ]; then
+    echo "Using config file: $APP_CONFIG_FILE"
+    cp "$CONFIG_PATH" /usr/share/nginx/html${PUBLIC_URL}app-config.js
+  else
+    echo "ERROR: Config file not found: $CONFIG_PATH"
+    echo "Available configs:"
+    ls -la /usr/share/nginx/html${PUBLIC_URL}config/
+    exit 1
+  fi
+# Handle APP_CONFIG for inline config content (legacy support)
+elif [ -n "$APP_CONFIG" ]; then
   echo "$APP_CONFIG" > /usr/share/nginx/html${PUBLIC_URL}app-config.js
   echo "Using custom APP_CONFIG environment variable"
 else
-  echo "Not using custom APP_CONFIG"
+  echo "No APP_CONFIG_FILE or APP_CONFIG specified, using default app-config.js from build"
 fi
 
 if [ -f /usr/share/nginx/html${PUBLIC_URL}app-config.js ]; then
   if [ -s /usr/share/nginx/html${PUBLIC_URL}app-config.js ]; then
     echo "Detected non-empty app-config.js. Ensuring .gz file is updated..."
     rm -f /usr/share/nginx/html${PUBLIC_URL}app-config.js.gz
-    gzip /usr/share/nginx/html${PUBLIC_URL}app-config.js
-    touch /usr/share/nginx/html${PUBLIC_URL}app-config.js
+    gzip -k /usr/share/nginx/html${PUBLIC_URL}app-config.js
     echo "Compressed app-config.js to app-config.js.gz"
   else
     echo "app-config.js is empty. Skipping compression."

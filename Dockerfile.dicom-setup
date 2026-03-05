@@ -3,6 +3,16 @@ FROM python:3.11-slim
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     curl \
+    build-essential \
+    gcc \
+    g++ \
+    python3-dev \
+    libffi-dev \
+    libjpeg-dev \
+    libpng-dev \
+    libtiff-dev \
+    libopenjp2-7-dev \
+    zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory
@@ -12,11 +22,12 @@ WORKDIR /app
 COPY Scorer/requirements.txt /tmp/requirements.txt
 
 # Install Python dependencies including additional packages needed for DICOM processing
-RUN pip install --no-cache-dir \
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir \
+    numpy==1.26.0 \
     flask==3.0.0 \
     flask-cors==4.0.0 \
     pydicom==2.4.4 \
-    numpy==1.26.0 \
     requests==2.31.0 \
     scikit-image \
     highdicom \
@@ -24,6 +35,9 @@ RUN pip install --no-cache-dir \
 
 # Create necessary directories
 RUN mkdir -p /input /output /app/References
+
+# Copy Scorer Python scripts into the image
+COPY Scorer/*.py /app/
 
 # Set the default command (will be overridden by docker-compose)
 CMD ["bash"]

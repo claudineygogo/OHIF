@@ -68,7 +68,7 @@ COPY --link --exclude=yarn.lock --exclude=package.json --exclude=Dockerfile . .
 # After install it should hopefully be stable until the local directory changes
 ENV QUICK_BUILD true
 # ENV GENERATE_SOURCEMAP=false
-ARG APP_CONFIG=config/default.js
+ARG APP_CONFIG=config/sinapsos.js
 ARG PUBLIC_URL=/
 ENV PUBLIC_URL=${PUBLIC_URL}
 
@@ -95,6 +95,8 @@ COPY --from=builder /usr/src/app/platform/app/dist /usr/share/nginx/html${PUBLIC
 # Copy paths that are renamed/redirected generally
 # Microscopy libraries depend on root level include, so must be copied
 COPY --from=builder /usr/src/app/platform/app/dist/dicom-microscopy-viewer /usr/share/nginx/html/dicom-microscopy-viewer
+# Copy all config files so they can be selected at runtime
+COPY --from=builder /usr/src/app/platform/app/public/config /usr/share/nginx/html/config
 
 # In entrypoint.sh, app-config.js might be overwritten, so chmod it to be writeable.
 # The nginx user cannot chmod it, so change to root.

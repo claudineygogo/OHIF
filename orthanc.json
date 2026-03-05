@@ -102,8 +102,11 @@
   },
 
   "HttpCorsEnabled": true,
-  "RemoteAccessAllowed": true,
   "AuthenticationEnabled": false,
+  "RegisteredUsers": {
+    "admin": "orthanc2024!Secure",
+    "readonly": "readonly123"
+  },
   "DicomWeb": {
     "Enable": true,
     "Status": true,

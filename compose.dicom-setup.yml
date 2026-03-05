@@ -1,0 +1,43 @@
+networks:
+  ohif:
+    name: ohif
+    external: true
+
+services:
+  dicom-setup:
+    build:
+      context: .
+      dockerfile: Dockerfile.dicom-setup
+    container_name: dicom-setup
+    working_dir: /app
+    volumes:
+      #Dicom input directory
+      - ./dicom:/input:ro
+      - ./seg_output:/output
+      - ./references:/app/References
+    command: >
+      bash -c "
+      echo 'Waiting for Orthanc to be ready...' &&
+      until curl -f http://orthanc:8042/system > /dev/null 2>&1; do
+        echo 'Waiting for Orthanc...'
+        sleep 5
+      done &&
+      echo 'Orthanc is ready!' &&
+
+      echo 'Starting DICOM processing workflow...' &&
+
+      echo 'Step 1: Converting RTSTRUCT to SEG files...' &&
+      python rtstruct_to_seg_json.py /input --seg_output_dir /output/seg_output --references_dir /app/References &&
+
+      echo 'Step 2: Uploading SEG files to Orthanc...' &&
+      python upload_seg_to_orthanc.py /output/seg_output --orthanc-url http://orthanc:8042 &&
+
+      echo 'Step 3: Uploading original DICOM files to Orthanc...' &&
+      python upload_dicom_to_orthanc.py /input --orthanc-url http://orthanc:8042 &&
+
+      echo 'DICOM setup workflow completed successfully!' &&
+      echo 'Init container exiting...'
+      "
+    restart: "no"
+    networks:
+      - ohif

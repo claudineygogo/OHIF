@@ -1,6 +1,15 @@
 networks:
   ohif:
     name: ohif
+    external: true
+
+volumes:
+  orthanc_db:
+    name: ohif_orthanc_db
+  scorer_references:
+    name: ohif_scorer_references
+  seg_output:
+    name: ohif_seg_output
 
 services:
   orthanc:
@@ -10,12 +19,12 @@ services:
       - "8042:8042"
       - "4242:4242"
     volumes:
-      - ${CONFIG_ROOT}/orthanc_db:/var/lib/orthanc/db
+      - orthanc_db:/var/lib/orthanc/db
       - ./orthanc.json:/etc/orthanc/orthanc.json:ro
-#      - ./platform/app/.recipes/Nginx-Orthanc/config/orthanc.json:/etc/orthanc/orthanc.json:ro
     restart: unless-stopped
     networks:
       - ohif
+
 
   orthanc-proxy:
     build:
@@ -33,6 +42,22 @@ services:
     networks:
       - ohif
     restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.orthanc.rule=Host(`orthanc.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.orthanc.entrypoints=websecure"
+      - "traefik.http.routers.orthanc.tls=true"
+      - "traefik.http.routers.orthanc.tls.certresolver=letsencrypt"
+      - "traefik.http.services.orthanc.loadbalancer.server.port=8043"
+      - "traefik.docker.network=ohif"
+      # CORS middleware configuration
+      - "traefik.http.routers.orthanc.middlewares=orthanc-cors"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowMethods=GET,POST,PUT,DELETE,HEAD,OPTIONS"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowOriginList=https://viewer.${DOMAIN_NAME}"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowHeaders=Content-Type,Authorization,Accept,X-Requested-With,Range,Accept-Encoding"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlExposeHeaders=Content-Type,Content-Length,Content-Range"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlMaxAge=86400"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowCredentials=true"
 
   scorer:
     build:
@@ -44,62 +69,66 @@ services:
     environment:
       FLASK_ENV: production
     volumes:
-      - ./references:/app/References
+      - scorer_references:/app/References
     networks:
       - ohif
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.scorer.rule=Host(`scorer.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.scorer.entrypoints=websecure"
+      - "traefik.http.routers.scorer.tls=true"
+      - "traefik.http.routers.scorer.tls.certresolver=letsencrypt"
+      - "traefik.http.services.scorer.loadbalancer.server.port=5002"
+      - "traefik.docker.network=ohif"
+      # CORS middleware configuration
+      - "traefik.http.routers.scorer.middlewares=scorer-cors"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowMethods=GET,POST,OPTIONS"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowOriginList=https://viewer.${DOMAIN_NAME}"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowHeaders=Content-Type,Accept"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlMaxAge=86400"
 
   ohif:
-    build: .
+    build:
+      context: .
     ports:
       - "3000:80"
+    environment:
+      - APP_CONFIG_FILE=config/sinapsos_local.js
     depends_on:
       orthanc:
         condition: service_started
       orthanc-proxy:
         condition: service_started
-      dicom-setup:
-        condition: service_completed_successfully
     restart: unless-stopped
     container_name: ohif
     networks:
       - ohif
-
-  dicom-setup:
-    build:
-      context: .
-      dockerfile: Dockerfile.dicom-setup
-    container_name: dicom-setup
-    working_dir: /app
-    command: >
-      bash -c "
-      echo 'Waiting for Orthanc to be ready...' &&
-      until curl -f http://orthanc:8042/app/explorer.html > /dev/null 2>&1; do
-        echo 'Waiting for Orthanc...'
-        sleep 5
-      done &&
-      echo 'Orthanc is ready!' &&
-      
-      echo 'Starting DICOM processing workflow...' &&
-      
-      echo 'Step 1: Converting RTSTRUCT to SEG files...' &&
-      python rtstruct_to_seg_json.py /input --seg_output_dir /output/seg_output --references_dir /app/References &&
-      
-      echo 'Step 2: Uploading SEG files to Orthanc...' &&
-      python upload_seg_to_orthanc.py /output/seg_output --orthanc-url http://orthanc:8042 &&
-      
-      echo 'Step 3: Uploading original DICOM files to Orthanc...' &&
-      python upload_dicom_to_orthanc.py /input --orthanc-url http://orthanc:8042 &&
-      
-      echo 'DICOM setup workflow completed successfully!' &&
-      echo 'Init container exiting...'
-      "
-    volumes:
-      - ./Scorer:/app
-      - ./dicom:/input:ro
-      - ./seg_output:/output
-      - ./references:/app/References
-    depends_on:
-      - orthanc
-    restart: "no"
-    networks:
-      - ohif
+    labels:
+      - "traefik.enable=true"
+      # HTTP router that redirects to HTTPS
+      - "traefik.http.routers.ohif-http.rule=Host(`viewer.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.ohif-http.entrypoints=web"
+      - "traefik.http.routers.ohif-http.middlewares=ohif-redirect"
+      - "traefik.http.middlewares.ohif-redirect.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.ohif-redirect.redirectscheme.permanent=true"
+      # HTTPS router
+      - "traefik.http.routers.ohif.rule=Host(`viewer.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.ohif.entrypoints=websecure"
+      - "traefik.http.routers.ohif.tls=true"
+      - "traefik.http.routers.ohif.tls.certresolver=letsencrypt"
+      - "traefik.http.services.ohif.loadbalancer.server.port=80"
+      - "traefik.docker.network=ohif"
+      # Security headers middleware
+      - "traefik.http.routers.ohif.middlewares=ohif-security-headers"
+      - "traefik.http.middlewares.ohif-security-headers.headers.accessControlAllowMethods=GET,POST,OPTIONS"
+      - "traefik.http.middlewares.ohif-security-headers.headers.accessControlAllowOriginList=https://viewer.${DOMAIN_NAME}"
+      - "traefik.http.middlewares.ohif-security-headers.headers.accessControlAllowHeaders=Content-Type,Authorization,Accept,X-Requested-With"
+      - "traefik.http.middlewares.ohif-security-headers.headers.accessControlMaxAge=86400"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customRequestHeaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.Strict-Transport-Security=max-age=31536000; includeSubDomains; preload"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.X-Content-Type-Options=nosniff"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.X-Frame-Options=SAMEORIGIN"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.X-DNS-Prefetch-Control=off"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.Referrer-Policy=strict-origin-when-cross-origin"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.Permissions-Policy=camera=(), microphone=(), geolocation=(), interest-cohort=()"
+      - "traefik.http.middlewares.ohif-security-headers.headers.customResponseHeaders.Content-Security-Policy=default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: fonts.gstatic.com; connect-src 'self' https://orthanc.${DOMAIN_NAME} https://scorer.${DOMAIN_NAME} wss://orthanc.${DOMAIN_NAME}; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'self';"
