@@ -178,5 +178,7 @@ def grade_submission():
 
 
 if __name__ == '__main__':
-    # Run server on 0.0.0.0:5002 to avoid conflict with Docker on 5000
-    app.run(host='0.0.0.0', port=5002, debug=True)
+    # Run server on 0.0.0.0:5002
+    # Note: In production, this is handled by Gunicorn via the Dockerfile CMD
+    # This is only used for local development
+    app.run(host='0.0.0.0', port=5002, debug=False)

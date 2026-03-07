@@ -1066,7 +1066,11 @@ const commandsModule = ({
           structure_name: context.structureName,
         };
 
-        const response = await fetch('http://localhost:5001/grade_submission', {
+        // Get the scorer base URL from configuration with fallback
+        const scorerBaseUrl = (window as any).config?.scorer?.baseUrl || 'https://scorer.eno1.net';
+        const gradeSubmissionEndpoint = `${scorerBaseUrl}/grade_submission`;
+
+        const response = await fetch(gradeSubmissionEndpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -1,0 +1,87 @@
+networks:
+  ohif:
+    name: ohif
+
+volumes:
+  orthanc_db:
+    name: ohif_orthanc_db
+  scorer_references:
+    name: ohif_scorer_references
+  seg_output:
+    name: ohif_seg_output
+
+services:
+  orthanc:
+    image: jodogne/orthanc-plugins:latest
+    container_name: orthanc
+    ports:
+      - "8042:8042"
+      - "4242:4242"
+    volumes:
+      - orthanc_db:/var/lib/orthanc/db
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+    restart: unless-stopped
+    networks:
+      - ohif
+
+
+  orthanc-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.orthanc-proxy
+    container_name: orthanc-proxy
+    ports:
+      - "8043:8043"
+    environment:
+      - ORTHANC_HOST=orthanc
+      - ORTHANC_PORT=8042
+      - PROXY_PORT=8043
+    depends_on:
+      - orthanc
+    networks:
+      - ohif
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.orthanc.rule=Host(`orthanc.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.orthanc.entrypoints=websecure"
+      - "traefik.http.routers.orthanc.tls=true"
+      - "traefik.http.routers.orthanc.tls.certresolver=letsencrypt"
+      - "traefik.http.services.orthanc.loadbalancer.server.port=8043"
+      - "traefik.docker.network=ohif"
+      # CORS middleware configuration
+      - "traefik.http.routers.orthanc.middlewares=orthanc-cors"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowMethods=GET,POST,PUT,DELETE,HEAD,OPTIONS"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowOriginList=https://viewer.${DOMAIN_NAME}"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowHeaders=Content-Type,Authorization,Accept,X-Requested-With,Range,Accept-Encoding"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlExposeHeaders=Content-Type,Content-Length,Content-Range"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlMaxAge=86400"
+      - "traefik.http.middlewares.orthanc-cors.headers.accessControlAllowCredentials=true"
+
+  scorer:
+    build:
+      context: ./Scorer
+    container_name: scorer
+    restart: unless-stopped
+    ports:
+      - "5000:5002"
+    environment:
+      FLASK_ENV: production
+    volumes:
+      - scorer_references:/app/References
+    networks:
+      - ohif
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.scorer.rule=Host(`scorer.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.scorer.entrypoints=websecure"
+      - "traefik.http.routers.scorer.tls=true"
+      - "traefik.http.routers.scorer.tls.certresolver=letsencrypt"
+      - "traefik.http.services.scorer.loadbalancer.server.port=5002"
+      - "traefik.docker.network=ohif"
+      # CORS middleware configuration
+      - "traefik.http.routers.scorer.middlewares=scorer-cors"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowMethods=GET,POST,OPTIONS"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowOriginList=https://viewer.${DOMAIN_NAME}"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlAllowHeaders=Content-Type,Accept"
+      - "traefik.http.middlewares.scorer-cors.headers.accessControlMaxAge=86400"

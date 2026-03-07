@@ -63,3 +63,6 @@ tests/playwright-report/
 
 # Backup files
 *~
+
+.env
+./dicom

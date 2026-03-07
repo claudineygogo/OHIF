@@ -1,0 +1,14 @@
+# Use Node.js slim as a base
+FROM node:18-slim
+
+# Set working directory
+WORKDIR /app
+
+# Copy the proxy script
+COPY orthanc-cors-proxy.js .
+
+# Expose the proxy port (will be mapped via environment variable PROXY_PORT if needed)
+EXPOSE 8043
+
+# Run the proxy
+CMD ["node", "orthanc-cors-proxy.js"]

@@ -27,8 +27,8 @@ EXPOSE 5002
 ENV FLASK_APP=app.py
 ENV FLASK_ENV=production
 
-# Command to run the application
-# Using python directly as in local dev, but gunicorn is recommended for prod.
-# For simplicity in this pack, we'll use the script's entry point which uses app.run()
-# Note: app.py runs on host='0.0.0.0', port=5002
-CMD ["python", "app.py"]
+# Command to run the application with Gunicorn
+# Using 4 worker processes for better performance
+# Binding to 0.0.0.0:5002 to accept external connections
+# Timeout set to 120 seconds for long-running DICOM processing
+CMD ["gunicorn", "--bind", "0.0.0.0:5002", "--workers", "4", "--timeout", "120", "--access-logfile", "-", "--error-logfile", "-", "app:app"]
