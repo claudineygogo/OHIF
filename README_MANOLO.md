@@ -1,5 +1,26 @@
 # OHIF Viewer - Local Development Guide
 
+# How to run locally
+
+1. Orthanc + scorer + orthanc-proxy
+```
+docker-compose up --force-recreate --build
+```
+
+2. Run Ohif local dev
+```
+APP_CONFIG=config/sinapsos_local.js yarn dev
+```
+
+
+3. Dicom image setup (one off)
+```
+docker compose up orthanc orthanc-proxy scorer --force-recreate --build
+```
+
+
+
+
 This guide provides step-by-step instructions for running the OHIF Medical Imaging Viewer locally for development purposes.
 
 ## Prerequisites
