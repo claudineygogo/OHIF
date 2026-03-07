@@ -26,6 +26,14 @@ This will install all required dependencies for the project.
 
 **Note:** The Docker network (`ohif`) will be created automatically when you start the services, so no manual network creation is needed.
 
+## Docker Compose Files
+
+This project uses multiple Docker Compose files for different services:
+
+- **`compose.yml`**: Backend services (Orthanc, Orthanc Proxy, Scorer)
+- **`compose.ohif.yml`**: OHIF Viewer container (production mode)
+- **`compose.dicom-setup.yml`**: One-time DICOM processing and upload
+
 ## Running the Application Locally
 
 ### Step 1: Start Backend Services
@@ -42,7 +50,6 @@ docker compose up orthanc orthanc-proxy scorer --force-recreate --build
 - **Scorer** (port 5000): Flask service for segmentation scoring and evaluation
 
 Wait until all services are running. You can verify by checking:
-- OHIF Viewer: http://localhost:3000
 - Orthanc UI: http://localhost:8042
 - Orthanc Proxy: http://localhost:8043
 - Scorer API: http://localhost:5000/health
@@ -83,6 +90,21 @@ APP_CONFIG=config/sinapsos_local.js yarn dev
 - Enables hot-reloading for development
 
 The application will be available at: **http://localhost:3000**
+
+## Running OHIF in Production Mode (Docker)
+
+If you prefer to run the OHIF Viewer in production mode using Docker instead of development mode:
+
+```bash
+docker compose -f compose.ohif.yml up --force-recreate --build
+```
+
+**What this does:**
+- Builds and starts the OHIF Viewer container
+- Serves the production-optimized build via Nginx
+- Available at http://localhost:3000
+
+**Note:** You must still run the backend services (Step 1) before starting the OHIF container.
 
 ## Configuration Files
 
