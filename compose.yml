@@ -1,7 +1,6 @@
 networks:
   ohif:
     name: ohif
-    external: true
 
 volumes:
   orthanc_db:
